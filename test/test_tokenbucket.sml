@@ -82,6 +82,47 @@ struct
       val rate = Real.fromInt acceptedSS / Real.fromInt nTicks
       val () = checkApproxTol 0.02 "throughput approx refill rate 0.25"
                  (0.25, rate)
+
+      val () = Harness.section "token bucket: a stale tick does not rewind the clock"
+      val st0 = R.tokenBucket { capacity = 5, refillPerTick = 1.0 }
+      val (nSt, st1) = burst st0 10 6
+      val () = Harness.checkInt "5 of 6 at tick 10" (5, nSt)
+      val (okS1, st2) = step st1 5
+      val () = Harness.checkBool "stale tick 5 rejected" (false, okS1)
+      val (okS2, st3) = step st2 10
+      val () = Harness.checkBool "tick 10 again still rejected" (false, okS2)
+      val () = Harness.checkInt "available at a stale tick = at the last one"
+                 (0, R.available st3 5)
+      val (_, st4) = request st3 13 0        (* a free request observes tick 13 *)
+      val () = Harness.checkInt "stale tick answered as of tick 13"
+                 (3, R.available st4 11)
+      val () = Harness.checkInt "one more tick, one more unit" (4, R.available st4 14)
+
+      val () = Harness.section "token bucket: negative ticks"
+      val (nNeg, ng) = burst st0 ~100 6
+      val () = Harness.checkInt "burst at tick -100" (5, nNeg)
+      val () = Harness.checkInt "3 ticks later" (3, R.available ng ~97)
+      val far = #2 (burst st0 ~2000000000 5)
+      val () = Harness.checkInt "4 * 10^9 ticks later" (5, R.available far 2000000000)
+
+      val () = Harness.section "token bucket: rejected probes do not change verdicts"
+      (* rate 0.1: 0.1 * 10 = 1.0 exactly, but ten additions of 0.1 fall short *)
+      val (_, pr) = step (R.tokenBucket { capacity = 1, refillPerTick = 0.1 }) 0
+      val () = Harness.check "one request per tick: only tick 10 passes"
+                 (verdicts pr (1, 10) = List.tabulate (10, fn i => i = 9))
+      val (nPr, _) = overTicks pr (1, 10000)
+      val () = Harness.checkInt "1 in 10 over 10000 ticks" (1000, nPr)
+      fun free (l, t) = if t > 9 then l else free (#2 (request l t 0), t + 1)
+      val () = Harness.checkBool "free requests do not either"
+                 (true, #1 (step (free (pr, 1)) 10))
+
+      val () = Harness.section "token bucket: rate must be finite"
+      fun raisesDomain r = (ignore (R.tokenBucket { capacity = 5, refillPerTick = r }); false) handle Domain => true
+      val () = Harness.check "+inf raises Domain" (raisesDomain Real.posInf)
+      val () = Harness.check "-inf raises Domain" (raisesDomain Real.negInf)
+      val () = Harness.check "NaN raises Domain"
+                 (raisesDomain (Real.posInf - Real.posInf))
+      val () = Harness.check "zero rate is fine" (not (raisesDomain 0.0))
     in
       ()
     end

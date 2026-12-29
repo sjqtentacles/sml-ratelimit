@@ -41,11 +41,12 @@
    Conventions:
      - `now` should be non-decreasing across successive `allow` calls on the
        same limiter line; a `now` that is not greater than the limiter's last
-       observed tick simply elapses zero ticks (no refill / no leak).
+       observed tick simply elapses zero ticks (no refill / no leak): it is
+       answered as of the last observed tick. Ticks may be negative.
      - A non-positive `cost` is treated as a free request: it is always allowed
        and changes no accounting.
      - Constructors raise `Domain` on non-sensical parameters (non-positive
-       capacity / limit / window, or a negative rate). *)
+       capacity / limit / window, or a negative, infinite or NaN rate). *)
 
 signature RATELIMIT =
 sig
@@ -59,12 +60,12 @@ sig
 
   (* Token bucket: up to `capacity` tokens, refilling at `refillPerTick` tokens
      per elapsed tick. Starts full. Raises `Domain` if `capacity <= 0` or
-     `refillPerTick < 0.0`. *)
+     `refillPerTick` is negative, infinite or NaN. *)
   val tokenBucket : { capacity : int, refillPerTick : real } -> t
 
   (* Leaky bucket: holds up to `capacity` units, draining at `leakPerTick`
      units per elapsed tick. Starts empty. Raises `Domain` if `capacity <= 0`
-     or `leakPerTick < 0.0`. *)
+     or `leakPerTick` is negative, infinite or NaN. *)
   val leakyBucket : { capacity : int, leakPerTick : real } -> t
 
   (* Sliding-window counter: at most `limit` units of cost across any window of

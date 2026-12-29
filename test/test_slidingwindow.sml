@@ -104,6 +104,35 @@ struct
                  (0.40, rate)
       val () = Harness.check "throughput never exceeds limit/window cap"
                  (rate <= 0.5)
+
+      val () = Harness.section "sliding window: a stale tick is answered as of the last one"
+      val sl0 = R.slidingWindow { limit = 10, windowTicks = 10 }
+      val (_, sl1) = request sl0 0 4
+      val (_, sl2) = request sl1 10 1        (* estimate at tick 10: 4 + 1 = 5 *)
+      val () = Harness.checkInt "available at tick 10" (5, R.available sl2 10)
+      val () = Harness.checkInt "available at stale tick 0" (5, R.available sl2 0)
+      val () = Harness.checkInt "available at far-stale tick"
+                 (5, R.available sl2 ~2000000000)
+      val () = Harness.checkBool "cost 2 at stale tick 0 allowed"
+                 (true, #1 (request sl2 0 2))
+      val () = Harness.checkBool "cost 6 at stale tick 0 rejected"
+                 (false, #1 (request sl2 0 6))
+      val (_, sl3) = request sl2 19 0        (* estimate at 19: 0.4 + 1 *)
+      val () = Harness.checkInt "stale within the window" (8, R.available sl3 11)
+
+      val () = Harness.section "sliding window: negative ticks"
+      val (nNeg, ng) = burst (R.slidingWindow { limit = 3, windowTicks = 10 }) ~100 4
+      val () = Harness.checkInt "limit applies at tick -100" (3, nNeg)
+      val () = Harness.checkInt "half-weighted at tick -85" (1, R.available ng ~85)
+      val () = Harness.checkInt "free again at tick -50" (3, R.available ng ~50)
+      val () = Harness.checkBool "allowed at tick -50" (true, #1 (step ng ~50))
+      val () = Harness.checkBool "allowed at tick 5" (true, #1 (step ng 5))
+      (* tick -1 is in window [-10,0), tick 0 in the next one *)
+      val (_, edge) = burst (R.slidingWindow { limit = 3, windowTicks = 10 }) ~1 3
+      val () = Harness.checkInt "window edge at tick 0" (0, R.available edge 0)
+      val () = Harness.checkInt "half-weighted at tick 5" (1, R.available edge 5)
+      val () = Harness.checkInt "4 * 10^9 ticks later" (3,
+                 R.available (#2 (burst sw ~2000000000 3)) 2000000000)
     in
       ()
     end

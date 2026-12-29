@@ -20,7 +20,7 @@ limiter back in is the entire protocol.
 
 ## Status
 
-- 59 assertions, green on MLton and Poly/ML.
+- 105 assertions, green on MLton and Poly/ML.
 - Basis library only; no vendored dependencies, builds standalone.
 - Pure and deterministic across compilers: no FFI, no wall-clock, no ambient
   randomness, no threads.
@@ -79,11 +79,13 @@ type request  = { now : int, cost : int }
 type decision = bool * t
 
 (* token bucket: up to `capacity` tokens, refilling `refillPerTick`/tick.
-   Starts full. Raises Domain if capacity <= 0 or refillPerTick < 0.0. *)
+   Starts full. Raises Domain if capacity <= 0 or refillPerTick is negative,
+   infinite or NaN. *)
 val tokenBucket   : { capacity : int, refillPerTick : real } -> t
 
 (* leaky bucket: holds up to `capacity` units, draining `leakPerTick`/tick.
-   Starts empty. Raises Domain if capacity <= 0 or leakPerTick < 0.0. *)
+   Starts empty. Raises Domain if capacity <= 0 or leakPerTick is negative,
+   infinite or NaN. *)
 val leakyBucket   : { capacity : int, leakPerTick : real } -> t
 
 (* sliding window: at most `limit` units of cost across any `windowTicks`
@@ -108,7 +110,8 @@ units, and are `real` so fractional rates are exact.
 
 - **`now` is non-decreasing** across successive `allow` calls on the same
   limiter line. A `now` that is not greater than the limiter's last observed
-  tick simply elapses zero ticks (no refill / no leak).
+  tick simply elapses zero ticks (no refill / no leak): it is answered as of the
+  last observed tick. Ticks may be negative.
 - **Non-positive `cost`** is a free request: always allowed, changes no
   accounting.
 - **Rejected requests consume nothing** — the only state change on a rejection
@@ -137,7 +140,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (59 assertions) with hand-derived
+Both compilers run the same strict-TDD suite (105 assertions) with hand-derived
 expected verdicts: construction guards (`Domain` on bad parameters); burst up to
 capacity then throttling; refill / drain restoring capacity over caller-supplied
 ticks; fractional rates (0.5/tick) checked tick-by-tick; long-run steady-state
